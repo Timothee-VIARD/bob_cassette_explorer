@@ -121,9 +121,36 @@ class EepromProtocol {
     return String.fromCharCodes(trimmed);
   }
 
+  /// Commande 'W' (section 6/7, etape 10 de la feuille de route) : ecrit un
+  /// octet a une adresse donnee, puis verifie l'ecriture en relisant
+  /// l'integralite de l'EEPROM et en comparant l'octet cible. Retourne le
+  /// nouveau dump complet (deja verifie) pour rafraichir l'UI d'un coup.
+  ///
+  /// Le firmware Bob d'origine n'a pas de retour de confirmation pour 'W' ;
+  /// relire tout le dump est le moyen le plus simple et le plus fiable de
+  /// s'assurer que l'ecriture a reellement pris effet, en s'appuyant sur le
+  /// meme mecanisme de synchronisation (en-tete + checksum) que la lecture.
+  Future<EepromDump> writeByteVerified(int address, int value) async {
+    final expected = value & 0xFF;
+    await writeByte(address, expected);
+
+    // Laisse le cycle d'ecriture EEPROM se terminer (le firmware attend
+    // deja 5 ms cote Arduino ; on ajoute une marge cote PC).
+    await Future.delayed(const Duration(milliseconds: 30));
+
+    final dump = await readEeprom();
+    if (address >= dump.bytes.length || dump.bytes[address] != expected) {
+      throw SerialException(
+        'Echec de verification : l\'octet a l\'adresse '
+        '0x${address.toRadixString(16).toUpperCase()} n\'a pas ete ecrit '
+        'correctement. Reessayez.',
+      );
+    }
+    return dump;
+  }
+
   /// Commande 'W' (evolution future, section 6/7) : ecrit un octet a une
-  /// adresse donnee. Non exposee dans l'UI de la v1 ("aucune ecriture ne
-  /// sera realisee dans la premiere version").
+  /// adresse donnee, sans verification (utilisee par [writeByteVerified]).
   Future<void> writeByte(int address, int value) async {
     final payload = Uint8List.fromList([
       (address >> 8) & 0xFF,

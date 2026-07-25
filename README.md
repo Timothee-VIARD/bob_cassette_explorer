@@ -50,7 +50,7 @@ arduino/firmware/firmware.ino   firmware générique (section 7)
 | 7 | Sauvegarde des dumps | ✅ (.bin/.hex/.json + sauvegarde automatique) |
 | 8 | Comparaison de deux dumps | ✅ (tableau des différences colorées) |
 | 9 | Historique des lectures | ✅ (liste, ouverture, suppression) |
-| 10 | Écriture de l'EEPROM (optionnelle) | 🔧 protocole prêt (`W`), non exposé dans l'UI |
+| 10 | Écriture de l'EEPROM (optionnelle) | ✅ compteur de lavages, bornée et vérifiée |
 
 Le firmware Arduino (`arduino/firmware/firmware.ino`) implémente les 5
 commandes génériques `L`, `W`, `S`, `I`, `V` décrites en section 7, sans
@@ -97,6 +97,27 @@ bootloader se terminer, et les buffers sont vidés avant chaque commande.
 **Important : reflashez la carte avec le firmware mis à jour** — l'ancien
 firmware envoyait les 256 octets sans en-tête ni checksum et n'est plus
 compatible avec cette version du logiciel PC.
+
+## Écriture EEPROM : modifier les lavages restants
+
+Depuis l'étape 10, l'onglet Lecture permet de modifier le compteur de
+lavages restants directement sur la cassette :
+
+- La plage autorisée dépend du **type de cassette détecté** :
+  `Classique` (Pop) → 0 à 30 ; `Rock'n'roll` → 0 à 1. Le firmware Bob
+  d'origine n'a aucune vérification de bornes ; c'est donc l'application
+  qui empêche d'écrire une valeur physiquement absurde.
+- Une **confirmation explicite** est demandée avant toute écriture.
+- Le dump est **automatiquement sauvegardé dans l'historique avant et
+  après** l'écriture, pour garder une trace comparable (module
+  Comparaison).
+- L'écriture est **vérifiée** : l'octet cible est relu juste après
+  l'écriture, et une erreur explicite est levée s'il ne correspond pas à
+  la valeur attendue.
+
+Techniquement, la valeur est réencodée avec le même XOR `0x50` que celui
+utilisé en lecture (`lavages_restants XOR 0x50`) avant d'être envoyée à
+l'adresse `0xA1` via la commande firmware `W`.
 
 ## Prise en main
 

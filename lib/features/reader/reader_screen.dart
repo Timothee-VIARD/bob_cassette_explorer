@@ -6,6 +6,7 @@ import '../../core/providers.dart';
 import '../compare/compare_provider.dart';
 import '../connection/connection_provider.dart';
 import '../decoder/decoder_info_card.dart';
+import '../decoder/wash_count_editor.dart';
 import '../hex_viewer/hex_viewer_widget.dart';
 import '../../shared/buttons/primary_button.dart';
 import '../../shared/cards/section_card.dart';
@@ -93,7 +94,19 @@ class ReaderScreen extends ConsumerWidget {
                       builder: (context, ref, _) {
                         final decoder = ref.read(decoderServiceProvider);
                         final info = decoder.decode(dump);
-                        return DecoderInfoCard(info: info);
+                        return SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              DecoderInfoCard(info: info),
+                              const SizedBox(height: 16),
+                              WashCountEditor(
+                                info: info,
+                                isConnected: connectionState.isConnected,
+                              ),
+                            ],
+                          ),
+                        );
                       },
                     ),
                   ),

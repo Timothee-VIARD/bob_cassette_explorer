@@ -1,3 +1,20 @@
+/// Bornes valides pour le compteur de lavages restants, en fonction de la
+/// capacite physique du reservoir de la cassette (module Ecriture,
+/// section 9, etape 10). Le firmware Bob d'origine n'effectue AUCUNE
+/// verification de bornes (voir dekuNukem/bob_cassette_rewinder : on peut
+/// y ecrire "111 lavages" sans probleme) ; c'est donc a l'application de
+/// s'assurer qu'on n'ecrit pas une valeur physiquement absurde.
+class WashBounds {
+  const WashBounds({required this.min, required this.max});
+
+  final int min;
+  final int max;
+
+  int clamp(int value) => value.clamp(min, max);
+
+  bool contains(int value) => value >= min && value <= max;
+}
+
 /// Informations decodees d'une cassette Bob (module Decodage, section 5).
 ///
 /// Ces champs correspondent a l'exemple du cahier des charges :
@@ -27,6 +44,13 @@ class BobCassetteInfo {
 
 /// Types de cassette connus. La liste sera enrichie au fur et a mesure du
 /// travail de reverse engineering (section 6).
+///
+/// D'apres la documentation officielle Daan Tech, il existe deux
+/// cassettes : la "Pop" (detergent + rincage, 30 lavages) et la
+/// "Rock'n'roll" (nettoyant/detartrant, 1 seul lavage, a utiliser tous les
+/// 90 cycles). Seule la chaine "Classique" a ete confirmee sur un dump
+/// reel ; le libelle exact stocke pour la seconde cassette n'est pas
+/// encore confirme, `rockAndRoll` est donc une hypothese a valider.
 enum CassetteType {
   classique,
   entretien,
@@ -40,6 +64,22 @@ enum CassetteType {
         return 'Entretien';
       case CassetteType.inconnu:
         return 'Inconnu';
+    }
+  }
+
+  /// Nombre de lavages restants valides pour ce type de cassette, base sur
+  /// la capacite physique du reservoir (voir doc utilisateur Daan Tech).
+  WashBounds get washBounds {
+    switch (this) {
+      case CassetteType.classique:
+        return const WashBounds(min: 0, max: 30);
+      case CassetteType.rockAndRoll:
+        return const WashBounds(min: 0, max: 1);
+      case CassetteType.inconnu:
+        // Type non reconnu : on retombe sur les bornes les plus larges
+        // connues (cassette "Classique") par prudence plutot que
+        // d'autoriser n'importe quelle valeur.
+        return const WashBounds(min: 0, max: 30);
     }
   }
 
