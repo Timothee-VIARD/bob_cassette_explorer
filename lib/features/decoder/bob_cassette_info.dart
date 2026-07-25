@@ -5,6 +5,9 @@
 ///   Type              Classique
 ///   Lavages           0
 ///   Adresse EEPROM    0x50
+///
+/// Note : `washCount` represente les lavages RESTANTS (la cassette part a
+/// 30 et decompte), pas le nombre de lavages deja effectues.
 class BobCassetteInfo {
   const BobCassetteInfo({
     required this.uuid,
@@ -26,15 +29,15 @@ class BobCassetteInfo {
 /// travail de reverse engineering (section 6).
 enum CassetteType {
   classique,
-  premium,
+  entretien,
   inconnu;
 
   String get label {
     switch (this) {
       case CassetteType.classique:
         return 'Classique';
-      case CassetteType.premium:
-        return 'Premium';
+      case CassetteType.entretien:
+        return 'Entretien';
       case CassetteType.inconnu:
         return 'Inconnu';
     }
@@ -45,9 +48,20 @@ enum CassetteType {
       case 0x00:
         return CassetteType.classique;
       case 0x01:
-        return CassetteType.premium;
+        return CassetteType.entretien;
       default:
         return CassetteType.inconnu;
     }
+  }
+
+  /// La cassette Bob stocke en realite le type sous forme de texte ASCII
+  /// (ex. "Classique"), pas sous forme d'octet code. On matche donc sur le
+  /// libelle, insensible a la casse et aux espaces superflus.
+  static CassetteType fromLabel(String label) {
+    final normalized = label.trim().toLowerCase();
+    for (final type in CassetteType.values) {
+      if (type.label.toLowerCase() == normalized) return type;
+    }
+    return CassetteType.inconnu;
   }
 }

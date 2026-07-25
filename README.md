@@ -60,13 +60,20 @@ prépare directement l'évolution vers un "EEPROM Explorer" générique
 
 ### Note sur le module Décodage
 
-La disposition exacte des données dans la mémoire d'une cassette Bob n'est
-pas spécifiée dans le cahier des charges au-delà de l'exemple donné
-(UUID / Type / Lavages / Adresse EEPROM). Le service `DecoderService`
-(`lib/features/decoder/decoder_service.dart`) isole donc les offsets dans
-une classe `DecoderOffsets` facilement ajustable dès que le travail de
-rétro-ingénierie (section 6, "Reverse Engineering") aura confirmé la
-structure réelle de la mémoire.
+La disposition mémoire (24C02, 256 octets) a été recoupée avec le travail
+de rétro-ingénierie public de dekuNukem sur les cassettes Bob
+([dekuNukem/bob_cassette_rewinder](https://github.com/dekuNukem/bob_cassette_rewinder)) :
+
+- `0x01` : UUID en texte ASCII, terminé par `0x00`.
+- `0x90` : type de cassette en texte ASCII (ex. `"Classique"`), terminé
+  par `0x00`.
+- `0xA1` : lavages **restants** (la cassette part à 30 et décompte), sur
+  un octet légèrement obfusqué par XOR avec `0x50` — ni chiffrement ni
+  vérification d'intégrité, juste une obfuscation basique côté machine.
+
+Ces offsets sont regroupés dans `DecoderOffsets`
+(`lib/features/decoder/decoder_service.dart`) pour rester ajustables si
+d'autres champs sont identifiés (section 6, "Reverse Engineering").
 
 ## Dépannage : lectures incomplètes ou incohérentes
 

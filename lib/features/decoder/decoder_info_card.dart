@@ -23,7 +23,7 @@ class DecoderInfoCard extends StatelessWidget {
         children: [
           _InfoRow(label: 'UUID', value: info.uuid.isEmpty ? '—' : info.uuid),
           _InfoRow(label: 'Type', value: info.cassetteType.label),
-          _InfoRow(label: 'Lavages', value: '${info.washCount}'),
+          _InfoRow(label: 'Lavages restants', value: '${info.washCount}'),
           _InfoRow(label: 'Adresse EEPROM', value: info.eepromAddressHex),
         ],
       ),

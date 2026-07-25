@@ -7,20 +7,39 @@ import 'bob_cassette_info.dart';
 /// d'un dump brut (module Decodage, section 5).
 ///
 /// NOTE : la disposition exacte de la memoire de la cassette Bob n'a pas
-/// encore ete entierement retro-ingenieree (section 6, "Reverse
+/// encore ete entierement retro-ingenieree en interne (section 6, "Reverse
 /// Engineering"). Les offsets ci-dessous sont donc regroupes dans
-/// [DecoderOffsets] afin d'etre facilement ajustes des que de nouvelles
-/// zones seront identifiees, sans toucher a la logique de decodage.
+/// [DecoderOffsets] afin d'etre facilement ajustes.
+///
+/// Structure confirmee (24C02, 256 octets), recoupee avec le travail de
+/// retro-ingenierie publique de dekuNukem sur les cassettes Bob
+/// (https://github.com/dekuNukem/bob_cassette_rewinder) :
+///   - offset 0x01..0x25 : UUID stocke en texte ASCII, terminee par 0x00
+///     (ex. "4118d28f-5371-42a6-a54c-bf5e1c52e2e2").
+///   - offset 0x90..0x9F : type de cassette en texte ASCII (ex.
+///     "Classique"), terminee par 0x00.
+///   - offset 0xA1 : lavages RESTANTS (et non effectues), sur 1 octet,
+///     legerement obfusque par un simple XOR avec 0x50 :
+///       lavages_restants = octetLu XOR 0x50
+///     La cassette part a 30 lavages restants et decompte a chaque usage.
+///     Ce simple XOR n'est pas une securite, juste une obfuscation basique
+///     (aucune verification d'integrite/bornes cote machine).
 class DecoderOffsets {
   const DecoderOffsets({
-    this.uuidOffset = 0x00,
-    this.typeOffset = 0x10,
-    this.washCountOffset = 0x11,
+    this.uuidOffset = 0x01,
+    this.uuidMaxLength = 40,
+    this.typeOffset = 0x90,
+    this.typeMaxLength = 16,
+    this.washCountOffset = 0xA1,
+    this.washCountXorKey = 0x50,
   });
 
-  final int uuidOffset; // 16 octets
-  final int typeOffset; // 1 octet
-  final int washCountOffset; // 1 octet (0-255 lavages)
+  final int uuidOffset;
+  final int uuidMaxLength;
+  final int typeOffset;
+  final int typeMaxLength;
+  final int washCountOffset; // 1 octet, lavages restants, obfusque par XOR
+  final int washCountXorKey;
 }
 
 class DecoderService {
@@ -34,22 +53,23 @@ class DecoderService {
   }) {
     final bytes = dump.bytes;
 
-    final uuid = bytes.length >= offsets.uuidOffset + 16
-        ? HexUtils.bytesToUuid(bytes, offsets.uuidOffset)
+    final uuid = offsets.uuidOffset < bytes.length
+        ? HexUtils.extractAsciiString(bytes, offsets.uuidOffset, offsets.uuidMaxLength)
         : '';
 
-    final type = offsets.typeOffset < bytes.length
-        ? CassetteType.fromByte(bytes[offsets.typeOffset])
-        : CassetteType.inconnu;
+    final typeLabel = offsets.typeOffset < bytes.length
+        ? HexUtils.extractAsciiString(bytes, offsets.typeOffset, offsets.typeMaxLength)
+        : '';
+    final type = CassetteType.fromLabel(typeLabel);
 
-    final washCount = offsets.washCountOffset < bytes.length
-        ? bytes[offsets.washCountOffset]
+    final washesRemaining = offsets.washCountOffset < bytes.length
+        ? bytes[offsets.washCountOffset] ^ offsets.washCountXorKey
         : 0;
 
     return BobCassetteInfo(
       uuid: uuid,
       cassetteType: type,
-      washCount: washCount,
+      washCount: washesRemaining,
       eepromAddress: eepromAddress,
     );
   }
