@@ -73,13 +73,13 @@ enum CassetteType {
     switch (this) {
       case CassetteType.classique:
         return const WashBounds(min: 0, max: 30);
-      case CassetteType.rockAndRoll:
+      case CassetteType.entretien:
         return const WashBounds(min: 0, max: 1);
       case CassetteType.inconnu:
         // Type non reconnu : on retombe sur les bornes les plus larges
         // connues (cassette "Classique") par prudence plutot que
         // d'autoriser n'importe quelle valeur.
-        return const WashBounds(min: 0, max: 30);
+        return const WashBounds(min: 0, max: 0);
     }
   }
 
