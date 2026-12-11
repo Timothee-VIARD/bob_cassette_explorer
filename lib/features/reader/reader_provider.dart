@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/eeprom_dump.dart';
 import '../../core/providers.dart';
 import '../../core/serial/serial_service.dart';
-import '../decoder/bob_cassette_info.dart';
+import '../history/history_provider.dart';
 
 /// Etat du module Lecture (section 5) + Ecriture (section 9, etape 10) :
 /// dernier dump lu, chargement/ecriture en cours, erreur, confirmation.
@@ -56,10 +56,17 @@ class ReaderNotifier extends StateNotifier<ReaderState> {
       state = state.copyWith(currentDump: dump, isReading: false);
       if (autoSave) {
         await _ref.read(dumpStorageProvider).autoSave(dump);
+        _ref.read(historyProvider.notifier).refresh();
       }
     } on SerialException catch (e) {
       state = state.copyWith(isReading: false, errorMessage: e.message);
+    } catch (e) {
+      state = state.copyWith(isReading: false, errorMessage: 'Erreur inattendue : $e');
     }
+  }
+
+  void clearError() {
+    state = state.copyWith(clearError: true);
   }
 
   void clear() {
@@ -92,7 +99,7 @@ class ReaderNotifier extends StateNotifier<ReaderState> {
     if (!bounds.contains(desiredValue)) {
       state = state.copyWith(
         errorMessage: 'Valeur hors bornes pour une cassette '
-            '"${currentInfo.cassetteType.label}" (min ${bounds.min}, max ${bounds.max}).',
+            '${currentInfo.cassetteType.displayName} (min ${bounds.min}, max ${bounds.max}).',
       );
       return;
     }
@@ -115,8 +122,11 @@ class ReaderNotifier extends StateNotifier<ReaderState> {
         lastWriteSucceeded: true,
       );
       await _ref.read(dumpStorageProvider).autoSave(updatedDump);
+      _ref.read(historyProvider.notifier).refresh();
     } on SerialException catch (e) {
       state = state.copyWith(isWriting: false, errorMessage: e.message);
+    } catch (e) {
+      state = state.copyWith(isWriting: false, errorMessage: 'Erreur inattendue : $e');
     }
   }
 }

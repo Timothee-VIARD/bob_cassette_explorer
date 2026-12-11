@@ -42,10 +42,64 @@ class DecoderOffsets {
   final int washCountXorKey;
 }
 
+/// Zone memoire identifiee dans le dump (pour le surlignage du Hex Viewer
+/// et l'interpretation des differences dans le module Comparaison).
+enum CassetteFieldKind { uuid, type, washCount }
+
+class CassetteField {
+  const CassetteField({required this.kind, required this.start, required this.length});
+
+  final CassetteFieldKind kind;
+  final int start;
+  final int length;
+
+  bool contains(int offset) => offset >= start && offset < start + length;
+
+  String get name {
+    switch (kind) {
+      case CassetteFieldKind.uuid:
+        return 'UUID';
+      case CassetteFieldKind.type:
+        return 'Type de cassette';
+      case CassetteFieldKind.washCount:
+        return 'Lavages restants';
+    }
+  }
+}
+
 class DecoderService {
   DecoderService({this.offsets = const DecoderOffsets()});
 
   final DecoderOffsets offsets;
+
+  /// Zones connues du dump, avec la longueur reellement occupee par les
+  /// chaines decodees (terminateur 0x00 inclus).
+  List<CassetteField> fieldsFor(BobCassetteInfo info) {
+    return [
+      CassetteField(
+        kind: CassetteFieldKind.uuid,
+        start: offsets.uuidOffset,
+        length: info.uuid.isEmpty ? 1 : info.uuid.length + 1,
+      ),
+      CassetteField(
+        kind: CassetteFieldKind.type,
+        start: offsets.typeOffset,
+        length: info.rawTypeLabel.isEmpty ? 1 : info.rawTypeLabel.length + 1,
+      ),
+      CassetteField(
+        kind: CassetteFieldKind.washCount,
+        start: offsets.washCountOffset,
+        length: 1,
+      ),
+    ];
+  }
+
+  CassetteField? fieldAt(int offset, BobCassetteInfo info) {
+    for (final field in fieldsFor(info)) {
+      if (field.contains(offset)) return field;
+    }
+    return null;
+  }
 
   BobCassetteInfo decode(
     EepromDump dump, {
@@ -69,6 +123,7 @@ class DecoderService {
     return BobCassetteInfo(
       uuid: uuid,
       cassetteType: type,
+      rawTypeLabel: typeLabel,
       washCount: washesRemaining,
       eepromAddress: eepromAddress,
     );

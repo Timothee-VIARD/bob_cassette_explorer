@@ -1,16 +1,36 @@
 import 'package:flutter/material.dart';
 
+import '../../app/theme/app_theme.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/hex_utils.dart';
 
+/// Zone coloree du Hex Viewer (ex. champ decode "UUID").
+class HexRegion {
+  const HexRegion({
+    required this.start,
+    required this.length,
+    required this.color,
+    required this.label,
+  });
+
+  final int start;
+  final int length;
+  final Color color;
+  final String label;
+
+  bool contains(int offset) => offset >= start && offset < start + length;
+}
+
 /// Affichage hexadecimal façon HxD (module Hex Viewer, section 5) :
-/// offsets / hex / ASCII, surlignage des octets modifies, selection
-/// interactive d'un octet.
+/// offsets / hex / ASCII, zones colorees, octets modifies surlignes,
+/// survol avec infobulle et selection d'un octet (detail en pied).
 class HexViewerWidget extends StatefulWidget {
   const HexViewerWidget({
     super.key,
     required this.bytes,
     this.highlightedOffsets = const {},
+    this.regions = const [],
+    this.compareBytes,
     this.onByteSelected,
   });
 
@@ -18,6 +38,12 @@ class HexViewerWidget extends StatefulWidget {
 
   /// Offsets a surligner (ex. octets differents lors d'une comparaison).
   final Set<int> highlightedOffsets;
+
+  /// Zones connues a colorer, avec legende.
+  final List<HexRegion> regions;
+
+  /// Octets de reference (dump A) : affiches dans le detail de selection.
+  final List<int>? compareBytes;
 
   final ValueChanged<int>? onByteSelected;
 
@@ -28,142 +54,262 @@ class HexViewerWidget extends StatefulWidget {
 class _HexViewerWidgetState extends State<HexViewerWidget> {
   int? _selectedOffset;
 
+  static const double _offsetWidth = 56;
+  static const double _cellWidth = 26;
+  static const double _asciiWidth = 10;
+  static const double _gap = 16;
+
+  HexRegion? _regionAt(int offset) {
+    for (final r in widget.regions) {
+      if (r.contains(offset)) return r;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     const bytesPerRow = AppConstants.hexViewerBytesPerRow;
     final rowCount = (widget.bytes.length / bytesPerRow).ceil();
-    final monospace = theme.textTheme.bodyMedium!.copyWith(
-      fontFamily: 'monospace',
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
+    final mono = AppTheme.mono(theme.textTheme.bodyMedium);
+    const contentWidth =
+        _offsetWidth + bytesPerRow * _cellWidth + _gap + bytesPerRow * _asciiWidth + 24;
 
     return Container(
       decoration: BoxDecoration(
         border: Border.all(color: theme.colorScheme.outlineVariant),
         borderRadius: BorderRadius.circular(12),
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildHeaderRow(theme, monospace, bytesPerRow),
-          const Divider(height: 1),
           Expanded(
-            child: ListView.builder(
-              itemCount: rowCount,
-              itemBuilder: (context, rowIndex) {
-                final start = rowIndex * bytesPerRow;
-                final end = (start + bytesPerRow > widget.bytes.length)
-                    ? widget.bytes.length
-                    : start + bytesPerRow;
-                final row = widget.bytes.sublist(start, end);
-                return _HexRow(
-                  offset: start,
-                  row: row,
-                  monospace: monospace,
-                  highlighted: widget.highlightedOffsets,
-                  selectedOffset: _selectedOffset,
-                  bytesPerRow: bytesPerRow,
-                  onSelect: (offset) {
-                    setState(() => _selectedOffset = offset);
-                    widget.onByteSelected?.call(offset);
-                  },
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final width =
+                    constraints.maxWidth > contentWidth ? constraints.maxWidth : contentWidth;
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(
+                    width: width,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          color: theme.colorScheme.surfaceContainerLow,
+                          child: _buildHeaderRow(theme, mono, bytesPerRow),
+                        ),
+                        const Divider(height: 1),
+                        Expanded(
+                          child: ListView.builder(
+                            itemCount: rowCount,
+                            itemExtent: 26,
+                            itemBuilder: (context, rowIndex) =>
+                                _buildRow(theme, mono, rowIndex, bytesPerRow),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 );
               },
             ),
           ),
+          const Divider(height: 1),
+          _buildFooter(theme, mono),
         ],
       ),
     );
   }
 
-  Widget _buildHeaderRow(ThemeData theme, TextStyle monospace, int bytesPerRow) {
-    final columns = List.generate(
-      bytesPerRow,
-      (i) => i.toRadixString(16).padLeft(2, '0').toUpperCase(),
-    ).join(' ');
+  Widget _buildHeaderRow(ThemeData theme, TextStyle mono, int bytesPerRow) {
+    final header = mono.copyWith(
+      fontWeight: FontWeight.bold,
+      color: theme.colorScheme.onSurfaceVariant,
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: Row(
         children: [
-          SizedBox(
-            width: 64,
-            child: Text('Offset', style: monospace.copyWith(fontWeight: FontWeight.bold)),
-          ),
-          Expanded(
-            child: Text(columns, style: monospace.copyWith(fontWeight: FontWeight.bold)),
-          ),
-          const SizedBox(width: 16),
-          Text('ASCII', style: monospace.copyWith(fontWeight: FontWeight.bold)),
+          SizedBox(width: _offsetWidth, child: Text('Offset', style: header)),
+          for (var i = 0; i < bytesPerRow; i++)
+            SizedBox(
+              width: _cellWidth,
+              child: Text(HexUtils.byteToHex(i), style: header, textAlign: TextAlign.center),
+            ),
+          const SizedBox(width: _gap),
+          Text('ASCII', style: header),
         ],
       ),
     );
   }
+
+  Widget _buildRow(ThemeData theme, TextStyle mono, int rowIndex, int bytesPerRow) {
+    final start = rowIndex * bytesPerRow;
+    final end =
+        (start + bytesPerRow > widget.bytes.length) ? widget.bytes.length : start + bytesPerRow;
+    final muted = mono.copyWith(color: theme.colorScheme.onSurfaceVariant);
+
+    Color? background(int offset) {
+      if (_selectedOffset == offset) return theme.colorScheme.primary.withValues(alpha: 0.35);
+      if (widget.highlightedOffsets.contains(offset)) return theme.colorScheme.errorContainer;
+      final region = _regionAt(offset);
+      return region?.color.withValues(alpha: 0.22);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          SizedBox(
+            width: _offsetWidth,
+            child: Text(HexUtils.offsetToHex(start), style: muted),
+          ),
+          for (var offset = start; offset < end; offset++)
+            _ByteCell(
+              width: _cellWidth,
+              text: HexUtils.byteToHex(widget.bytes[offset]),
+              style: widget.bytes[offset] == 0 ? muted : mono,
+              background: background(offset),
+              tooltip: _tooltipFor(offset),
+              onTap: () => _select(offset),
+            ),
+          const SizedBox(width: _gap),
+          for (var offset = start; offset < end; offset++)
+            _ByteCell(
+              width: _asciiWidth,
+              text: HexUtils.byteToAscii(widget.bytes[offset]),
+              style: mono,
+              background: background(offset),
+              onTap: () => _select(offset),
+              radius: 2,
+            ),
+        ],
+      ),
+    );
+  }
+
+  String _tooltipFor(int offset) {
+    final value = widget.bytes[offset];
+    final region = _regionAt(offset);
+    final buffer = StringBuffer('0x${HexUtils.offsetToHex(offset)} : '
+        '0x${HexUtils.byteToHex(value)} ($value)');
+    if (region != null) buffer.write('\n${region.label}');
+    return buffer.toString();
+  }
+
+  void _select(int offset) {
+    setState(() => _selectedOffset = _selectedOffset == offset ? null : offset);
+    if (_selectedOffset != null) widget.onByteSelected?.call(offset);
+  }
+
+  Widget _buildFooter(ThemeData theme, TextStyle mono) {
+    final small = theme.textTheme.bodySmall;
+    final selected = _selectedOffset;
+    final children = <Widget>[];
+
+    if (selected != null && selected < widget.bytes.length) {
+      final value = widget.bytes[selected];
+      final region = _regionAt(selected);
+      final ref = widget.compareBytes;
+      final before = (ref != null && selected < ref.length) ? ref[selected] : null;
+      children.add(Text(
+        'Offset 0x${HexUtils.offsetToHex(selected)} · '
+        '${before != null && before != value ? '0x${HexUtils.byteToHex(before)} → ' : ''}'
+        '0x${HexUtils.byteToHex(value)} · déc. $value · '
+        '« ${HexUtils.byteToAscii(value)} »'
+        '${region != null ? ' · ${region.label}' : ''}',
+        style: AppTheme.mono(small),
+      ));
+    } else {
+      children.add(Text('Cliquez sur un octet pour voir son détail.',
+          style: small?.copyWith(color: theme.colorScheme.onSurfaceVariant)));
+    }
+
+    final legend = <Widget>[
+      for (final r in _uniqueRegions()) _LegendDot(color: r.color, label: r.label),
+      if (widget.highlightedOffsets.isNotEmpty)
+        _LegendDot(color: theme.colorScheme.error, label: 'Modifié'),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Wrap(
+        spacing: 16,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [...children, ...legend],
+      ),
+    );
+  }
+
+  Iterable<HexRegion> _uniqueRegions() {
+    final seen = <String>{};
+    return widget.regions.where((r) => seen.add(r.label));
+  }
 }
 
-class _HexRow extends StatelessWidget {
-  const _HexRow({
-    required this.offset,
-    required this.row,
-    required this.monospace,
-    required this.highlighted,
-    required this.selectedOffset,
-    required this.bytesPerRow,
-    required this.onSelect,
+class _ByteCell extends StatelessWidget {
+  const _ByteCell({
+    required this.width,
+    required this.text,
+    required this.style,
+    required this.background,
+    required this.onTap,
+    this.tooltip,
+    this.radius = 4,
   });
 
-  final int offset;
-  final List<int> row;
-  final TextStyle monospace;
-  final Set<int> highlighted;
-  final int? selectedOffset;
-  final int bytesPerRow;
-  final ValueChanged<int> onSelect;
+  final double width;
+  final String text;
+  final TextStyle style;
+  final Color? background;
+  final VoidCallback onTap;
+  final String? tooltip;
+  final double radius;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 64,
-            child: Text(HexUtils.offsetToHex(offset), style: monospace),
+    Widget cell = MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: width,
+          height: 22,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: BorderRadius.circular(radius),
           ),
-          Expanded(
-            child: Wrap(
-              spacing: 4,
-              children: List.generate(row.length, (i) {
-                final byteOffset = offset + i;
-                final isHighlighted = highlighted.contains(byteOffset);
-                final isSelected = selectedOffset == byteOffset;
-                return GestureDetector(
-                  onTap: () => onSelect(byteOffset),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? theme.colorScheme.primary.withValues(alpha: 0.25)
-                          : isHighlighted
-                              ? theme.colorScheme.errorContainer
-                              : null,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(HexUtils.byteToHex(row[i]), style: monospace),
-                  ),
-                );
-              }),
-            ),
-          ),
-          const SizedBox(width: 16),
-          Text(
-            row.map(HexUtils.byteToAscii).join(),
-            style: monospace,
-          ),
-        ],
+          child: Text(text, style: style),
+        ),
       ),
+    );
+    if (tooltip != null) cell = Tooltip(message: tooltip!, child: cell);
+    return cell;
+  }
+}
+
+class _LegendDot extends StatelessWidget {
+  const _LegendDot({required this.color, required this.label});
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3)),
+        ),
+        const SizedBox(width: 6),
+        Text(label, style: Theme.of(context).textTheme.bodySmall),
+      ],
     );
   }
 }

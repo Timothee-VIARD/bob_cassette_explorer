@@ -37,9 +37,9 @@ class SettingsScreen extends ConsumerWidget {
           icon: Icons.info_outline,
           child: const Text(
             'Bob Cassette Explorer v1.0\n'
-            'Application Flutter Desktop pour la lecture, la sauvegarde et '
-            'l\'analyse de cassettes Bob via EEPROM I²C 24C02.\n\n'
-            'Aucune écriture EEPROM n\'est réalisée dans cette version.',
+            'Lecture, analyse et recharge des cassettes Bob (Pop et '
+            'Rock\'n\'roll) via leur EEPROM I²C 24C02.\n\n'
+            'Raccourci : F5 ou Ctrl+R pour lire la cassette.',
           ),
         ),
       ],

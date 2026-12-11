@@ -5,9 +5,8 @@ avec un Arduino, lecture d'une EEPROM I²C 24C02, visualisation
 hexadécimale, décodage des données de la cassette Bob, sauvegarde et
 comparaison de dumps.
 
-**Aucune écriture EEPROM n'est exposée dans l'interface de cette v1**,
-conformément à la section 1 du cahier des charges (la commande firmware
-`W` existe déjà côté protocole pour préparer l'évolution future).
+Seule écriture exposée : le compteur de lavages restants (étape 10,
+voir plus bas), bornée selon le type de cassette et vérifiée par relecture.
 
 ## Architecture
 
@@ -65,8 +64,9 @@ de rétro-ingénierie public de dekuNukem sur les cassettes Bob
 ([dekuNukem/bob_cassette_rewinder](https://github.com/dekuNukem/bob_cassette_rewinder)) :
 
 - `0x01` : UUID en texte ASCII, terminé par `0x00`.
-- `0x90` : type de cassette en texte ASCII (ex. `"Classique"`), terminé
-  par `0x00`.
+- `0x90` : type de cassette en texte ASCII, terminé par `0x00` :
+  `"Classique"` = cassette **Pop**, `"Entretien"` = cassette
+  **Rock'n'roll**. L'interface affiche les noms commerciaux.
 - `0xA1` : lavages **restants** (la cassette part à 30 et décompte), sur
   un octet légèrement obfusqué par XOR avec `0x50` — ni chiffrement ni
   vérification d'intégrité, juste une obfuscation basique côté machine.
@@ -104,7 +104,8 @@ Depuis l'étape 10, l'onglet Lecture permet de modifier le compteur de
 lavages restants directement sur la cassette :
 
 - La plage autorisée dépend du **type de cassette détecté** :
-  `Classique` (Pop) → 0 à 30 ; `Rock'n'roll` → 0 à 1. Le firmware Bob
+  Pop (`Classique`) → 0 à 30 ; Rock'n'roll (`Entretien`) → 0 à 1 ;
+  type inconnu → écriture désactivée. Le firmware Bob
   d'origine n'a aucune vérification de bornes ; c'est donc l'application
   qui empêche d'écrire une valeur physiquement absurde.
 - Une **confirmation explicite** est demandée avant toute écriture.

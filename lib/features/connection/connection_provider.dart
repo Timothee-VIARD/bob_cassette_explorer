@@ -9,6 +9,8 @@ import '../../core/serial/serial_service.dart';
 class ConnectionState {
   const ConnectionState({
     this.availablePorts = const [],
+    this.portDescriptions = const {},
+    this.autoDetectedPort,
     this.selectedPort,
     this.isConnected = false,
     this.isConnecting = false,
@@ -18,6 +20,8 @@ class ConnectionState {
   });
 
   final List<String> availablePorts;
+  final Map<String, String> portDescriptions;
+  final String? autoDetectedPort;
   final String? selectedPort;
   final bool isConnected;
   final bool isConnecting;
@@ -27,7 +31,10 @@ class ConnectionState {
 
   ConnectionState copyWith({
     List<String>? availablePorts,
+    Map<String, String>? portDescriptions,
+    String? autoDetectedPort,
     String? selectedPort,
+    bool clearSelectedPort = false,
     bool? isConnected,
     bool? isConnecting,
     String? errorMessage,
@@ -38,7 +45,9 @@ class ConnectionState {
   }) {
     return ConnectionState(
       availablePorts: availablePorts ?? this.availablePorts,
-      selectedPort: selectedPort ?? this.selectedPort,
+      portDescriptions: portDescriptions ?? this.portDescriptions,
+      autoDetectedPort: autoDetectedPort ?? this.autoDetectedPort,
+      selectedPort: clearSelectedPort ? null : (selectedPort ?? this.selectedPort),
       isConnected: isConnected ?? this.isConnected,
       isConnecting: isConnecting ?? this.isConnecting,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
@@ -60,23 +69,40 @@ class ConnectionNotifier extends StateNotifier<ConnectionState> {
   void refreshPorts() {
     final ports = _serial.listAvailablePorts();
     final autoDetected = _serial.detectArduinoPort();
+    final descriptions = <String, String>{
+      for (final port in ports)
+        if (_serial.describePort(port) case final d?) port: d,
+    };
+    // Conserve la selection si le port existe toujours, sinon privilegie
+    // le port detecte automatiquement.
+    final keep = state.selectedPort != null && ports.contains(state.selectedPort);
+    final selected = keep
+        ? state.selectedPort
+        : autoDetected ?? (ports.isNotEmpty ? ports.first : null);
     state = state.copyWith(
       availablePorts: ports,
-      selectedPort: state.selectedPort ?? autoDetected ?? (ports.isNotEmpty ? ports.first : null),
+      portDescriptions: descriptions,
+      autoDetectedPort: autoDetected,
+      selectedPort: selected,
+      clearSelectedPort: selected == null,
       clearError: true,
     );
+  }
+
+  void clearError() {
+    state = state.copyWith(clearError: true);
   }
 
   void selectPort(String port) {
     state = state.copyWith(selectedPort: port, clearError: true);
   }
 
-  /// Bouton [Connecter].
-  Future<void> connect() async {
+  /// Bouton [Connecter]. Retourne `true` si la connexion a reussi.
+  Future<bool> connect() async {
     final port = state.selectedPort;
     if (port == null) {
-      state = state.copyWith(errorMessage: 'Aucun port selectionne.');
-      return;
+      state = state.copyWith(errorMessage: 'Aucun port sélectionné.');
+      return false;
     }
     state = state.copyWith(isConnecting: true, clearError: true);
     try {
@@ -104,12 +130,22 @@ class ConnectionNotifier extends StateNotifier<ConnectionState> {
         firmwareVersion: version,
         firmwareOutdated: outdated,
       );
+      return true;
     } on SerialException catch (e) {
       state = state.copyWith(
         isConnected: false,
         isConnecting: false,
         errorMessage: e.message,
       );
+      return false;
+    } catch (e) {
+      await _serial.disconnect();
+      state = state.copyWith(
+        isConnected: false,
+        isConnecting: false,
+        errorMessage: 'Erreur inattendue : $e',
+      );
+      return false;
     }
   }
 

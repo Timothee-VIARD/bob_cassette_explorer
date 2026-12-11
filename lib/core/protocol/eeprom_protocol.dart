@@ -71,7 +71,7 @@ class EepromProtocol {
           'firmware plus ancien envoie les octets bruts sans en-tete.',
         );
       }
-      final byte = _serial.readByteOrNull(timeoutMs: 200);
+      final byte = await _serial.readByteOrNull(timeoutMs: 200);
       if (byte == null) continue;
       if (matched == 0) {
         matched = (byte == FrameSync.byte1) ? 1 : 0;

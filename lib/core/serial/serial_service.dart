@@ -34,6 +34,18 @@ class SerialService {
     return SerialPort.availablePorts;
   }
 
+  /// Description lisible d'un port (ex. "Arduino Uno (COM5)"), ou `null`.
+  String? describePort(String name) {
+    try {
+      final probe = SerialPort(name);
+      final description = probe.description;
+      probe.dispose();
+      return (description == null || description.trim().isEmpty) ? null : description.trim();
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Tente de deviner automatiquement le port de l'Arduino en se basant sur
   /// le descripteur du produit USB (VID/PID Arduino Uno, ou nom generique).
   String? detectArduinoPort() {
@@ -74,8 +86,11 @@ class SerialService {
       ..parity = SerialPortParity.none
       ..stopBits = 1
       ..setFlowControl(SerialPortFlowControl.none);
+    // Le port conserve cette config et la libere lui-meme dans
+    // port.dispose() : surtout ne pas appeler config.dispose() ici, sinon
+    // double liberation (sp_free_config) a la deconnexion -> crash natif
+    // "_CrtIsValidHeapPointer" en Debug, corruption memoire en Release.
     port.config = config;
-    config.dispose();
 
     _port = port;
   }
@@ -112,7 +127,7 @@ class SerialService {
     }
 
     flushBuffers();
-    port.write(Uint8List.fromList([command]));
+    _write(port, Uint8List.fromList([command]));
 
     if (expectedBytes == 0) {
       return Uint8List(0);
@@ -137,7 +152,7 @@ class SerialService {
     final buffer = Uint8List(1 + payload.length)
       ..[0] = command
       ..setRange(1, 1 + payload.length, payload);
-    port.write(buffer);
+    _write(port, buffer);
 
     if (expectedBytes == 0) {
       return Uint8List(0);
@@ -148,10 +163,10 @@ class SerialService {
   /// Lit un unique octet, en attendant jusqu'a [timeoutMs] (null si rien
   /// n'arrive). Utilise pour la resynchronisation sur l'en-tete de trame
   /// (voir [EepromProtocol]).
-  int? readByteOrNull({int timeoutMs = 200}) {
+  Future<int?> readByteOrNull({int timeoutMs = 200}) async {
     final port = _port;
     if (port == null || !port.isOpen) return null;
-    final chunk = port.read(1, timeout: timeoutMs);
+    final chunk = await _readUpTo(port, 1, timeoutMs);
     return chunk.isEmpty ? null : chunk.first;
   }
 
@@ -166,23 +181,45 @@ class SerialService {
   }
 
   Future<Uint8List> _readExactly(SerialPort port, int count) async {
-    final result = BytesBuilder();
-    final deadline = DateTime.now().add(
-      Duration(milliseconds: AppConstants.serialTimeoutMs),
-    );
+    final result = await _readUpTo(port, count, AppConstants.serialTimeoutMs);
+    if (result.length < count) {
+      throw SerialException('Timeout : ${result.length}/$count octets recus.');
+    }
+    return result;
+  }
 
+  /// Lit jusqu'a [count] octets en au plus [timeoutMs].
+  ///
+  /// IMPORTANT : les lectures sont NON bloquantes et entrecoupees de
+  /// `await Future.delayed` : le port serie est lu sur le thread UI, une
+  /// lecture bloquante (sp_blocking_read) geleait donc toute l'interface
+  /// pendant toute la duree du timeout.
+  Future<Uint8List> _readUpTo(SerialPort port, int count, int timeoutMs) async {
+    final result = BytesBuilder(copy: false);
+    final deadline = DateTime.now().add(Duration(milliseconds: timeoutMs));
     while (result.length < count) {
-      if (DateTime.now().isAfter(deadline)) {
-        throw SerialException(
-          'Timeout : ${result.length}/$count octets recus.',
-        );
+      final Uint8List chunk;
+      try {
+        chunk = port.read(count - result.length); // non bloquant
+      } on SerialPortError catch (e) {
+        throw SerialException('Erreur de lecture sur le port : ${e.message}');
       }
-      final chunk = port.read(count - result.length, timeout: 200);
       if (chunk.isNotEmpty) {
         result.add(chunk);
+        continue;
       }
+      if (DateTime.now().isAfter(deadline)) break;
+      await Future<void>.delayed(const Duration(milliseconds: 5));
     }
     return result.toBytes();
+  }
+
+  void _write(SerialPort port, Uint8List data) {
+    try {
+      port.write(data, timeout: 500);
+    } on SerialPortError catch (e) {
+      throw SerialException("Erreur d'ecriture sur le port : ${e.message}");
+    }
   }
 
   void dispose() {

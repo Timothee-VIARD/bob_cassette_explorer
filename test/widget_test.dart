@@ -1,30 +1,50 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
+import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:bob_cassette_explorer/main.dart';
+import 'package:bob_cassette_explorer/core/models/eeprom_dump.dart';
+import 'package:bob_cassette_explorer/features/decoder/bob_cassette_info.dart';
+import 'package:bob_cassette_explorer/features/decoder/decoder_service.dart';
+
+EepromDump _dump({required String type, required int washes}) {
+  final bytes = Uint8List(256);
+  const uuid = '4118d28f-5371-42a6-a54c-bf5e1c52e2e2';
+  bytes.setRange(0x01, 0x01 + uuid.length, uuid.codeUnits);
+  bytes.setRange(0x90, 0x90 + type.length, type.codeUnits);
+  bytes[0xA1] = washes ^ 0x50;
+  return EepromDump(bytes: bytes, capturedAt: DateTime(2026));
+}
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  final decoder = DecoderService();
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  test('"Classique" est affichée comme cassette Pop', () {
+    final info = decoder.decode(_dump(type: 'Classique', washes: 12));
+    expect(info.cassetteType, CassetteType.classique);
+    expect(info.cassetteType.displayName, 'Pop');
+    expect(info.washCount, 12);
+    expect(info.uuid, '4118d28f-5371-42a6-a54c-bf5e1c52e2e2');
+    expect(info.cassetteType.washBounds.max, 30);
+  });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+  test('"Entretien" est affichée comme cassette Rock\'n\'roll', () {
+    final info = decoder.decode(_dump(type: 'Entretien', washes: 1));
+    expect(info.cassetteType, CassetteType.entretien);
+    expect(info.cassetteType.displayName, "Rock'n'roll");
+    expect(info.cassetteType.washBounds.max, 1);
+  });
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  test('un type inconnu bloque l\'écriture', () {
+    final info = decoder.decode(_dump(type: 'Autre', washes: 3));
+    expect(info.cassetteType, CassetteType.inconnu);
+    expect(info.rawTypeLabel, 'Autre');
+    expect(info.cassetteType.washBounds.isEditable, isFalse);
+  });
+
+  test('fieldAt identifie l\'octet des lavages', () {
+    final info = decoder.decode(_dump(type: 'Classique', washes: 5));
+    expect(decoder.fieldAt(0xA1, info)?.kind, CassetteFieldKind.washCount);
+    expect(decoder.fieldAt(0x05, info)?.kind, CassetteFieldKind.uuid);
+    expect(decoder.fieldAt(0x50, info), isNull);
   });
 }

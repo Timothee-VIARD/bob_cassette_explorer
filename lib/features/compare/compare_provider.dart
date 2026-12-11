@@ -29,19 +29,34 @@ class CompareState {
 class CompareNotifier extends StateNotifier<CompareState> {
   CompareNotifier() : super(const CompareState());
 
+  /// La comparaison est relancee automatiquement des que les deux dumps
+  /// sont disponibles : plus besoin d'un bouton "Comparer".
   void setDumpA(EepromDump dump) {
-    state = state.copyWith(dumpA: dump, clearResult: true);
+    _update(CompareState(dumpA: dump, dumpB: state.dumpB));
   }
 
   void setDumpB(EepromDump dump) {
-    state = state.copyWith(dumpB: dump, clearResult: true);
+    _update(CompareState(dumpA: state.dumpA, dumpB: dump));
   }
 
-  void compare() {
-    final a = state.dumpA;
-    final b = state.dumpB;
-    if (a == null || b == null) return;
-    state = state.copyWith(result: ComparisonResult.compare(a, b));
+  void swap() {
+    _update(CompareState(dumpA: state.dumpB, dumpB: state.dumpA));
+  }
+
+  void clearA() => _update(CompareState(dumpB: state.dumpB));
+
+  void clearB() => _update(CompareState(dumpA: state.dumpA));
+
+  void compare() => _update(state);
+
+  void _update(CompareState next) {
+    final a = next.dumpA;
+    final b = next.dumpB;
+    state = CompareState(
+      dumpA: a,
+      dumpB: b,
+      result: (a != null && b != null) ? ComparisonResult.compare(a, b) : null,
+    );
   }
 
   void reset() {

@@ -5,10 +5,11 @@ import '../../shared/cards/section_card.dart';
 import '../../shared/dialogs/error_banner.dart';
 import '../reader/reader_provider.dart';
 import 'bob_cassette_info.dart';
+import 'cassette_style.dart';
 
 /// Module Ecriture (section 9, etape 10) : permet de modifier le nombre de
 /// lavages restants, borne selon la capacite physique du reservoir de la
-/// cassette (30 pour une "Classique", 1 pour une "Rock'n'roll").
+/// cassette (30 pour une "Pop", 1 pour une "Rock'n'roll").
 class WashCountEditor extends ConsumerStatefulWidget {
   const WashCountEditor({super.key, required this.info, required this.isConnected});
 
@@ -22,30 +23,35 @@ class WashCountEditor extends ConsumerStatefulWidget {
 class _WashCountEditorState extends ConsumerState<WashCountEditor> {
   late int _draftValue;
 
+  WashBounds get _bounds => widget.info.cassetteType.washBounds;
+
   @override
   void initState() {
     super.initState();
-    _draftValue = widget.info.washCount;
+    _draftValue = _bounds.clamp(widget.info.washCount);
   }
 
   @override
   void didUpdateWidget(covariant WashCountEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // Resynchronise le curseur si un nouveau dump a ete lu entre-temps.
+    // Resynchronise la valeur si un nouveau dump a ete lu entre-temps.
     if (oldWidget.info.washCount != widget.info.washCount ||
         oldWidget.info.cassetteType != widget.info.cassetteType) {
-      _draftValue = widget.info.washCount.clamp(
-        widget.info.cassetteType.washBounds.min,
-        widget.info.cassetteType.washBounds.max,
-      );
+      _draftValue = _bounds.clamp(widget.info.washCount);
     }
   }
 
+  void _set(int value) => setState(() => _draftValue = _bounds.clamp(value));
+
   @override
   Widget build(BuildContext context) {
-    final bounds = widget.info.cassetteType.washBounds;
+    final theme = Theme.of(context);
+    final bounds = _bounds;
     final readerState = ref.watch(readerProvider);
-    final canWrite = widget.isConnected && !readerState.isWriting && !readerState.isReading;
+    final busy = readerState.isWriting || readerState.isReading;
+    final canEdit = widget.isConnected && !busy && bounds.isEditable;
+    final changed = _draftValue != widget.info.washCount;
+    final accent = widget.info.cassetteType.color(theme.colorScheme);
 
     return SectionCard(
       title: 'Modifier les lavages restants',
@@ -53,67 +59,125 @@ class _WashCountEditorState extends ConsumerState<WashCountEditor> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Cassette "${widget.info.cassetteType.label}" — plage autorisée : '
-            '${bounds.min} à ${bounds.max} lavages.',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: Slider(
-                  value: _draftValue.toDouble(),
-                  min: bounds.min.toDouble(),
-                  max: bounds.max.toDouble(),
-                  divisions: (bounds.max - bounds.min) == 0 ? null : (bounds.max - bounds.min),
-                  label: '$_draftValue',
-                  onChanged: canWrite
-                      ? (value) => setState(() => _draftValue = value.round())
+          if (!bounds.isEditable)
+            const ErrorBanner(
+              severity: BannerSeverity.info,
+              message: 'Type de cassette non reconnu : la modification est '
+                  'désactivée par sécurité.',
+            )
+          else ...[
+            Row(
+              children: [
+                IconButton.filledTonal(
+                  tooltip: 'Un lavage de moins',
+                  onPressed: canEdit && _draftValue > bounds.min
+                      ? () => _set(_draftValue - 1)
+                      : null,
+                  icon: const Icon(Icons.remove),
+                ),
+                Expanded(
+                  child: SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      activeTrackColor: accent,
+                      thumbColor: accent,
+                    ),
+                    child: Slider(
+                      value: _draftValue.toDouble(),
+                      min: bounds.min.toDouble(),
+                      max: bounds.max.toDouble(),
+                      divisions: bounds.max - bounds.min,
+                      label: '$_draftValue',
+                      onChanged: canEdit ? (value) => _set(value.round()) : null,
+                    ),
+                  ),
+                ),
+                IconButton.filledTonal(
+                  tooltip: 'Un lavage de plus',
+                  onPressed: canEdit && _draftValue < bounds.max
+                      ? () => _set(_draftValue + 1)
+                      : null,
+                  icon: const Icon(Icons.add),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Center(
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: '${widget.info.washCount}',
+                      style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+                    ),
+                    if (changed) ...[
+                      const TextSpan(text: '  →  '),
+                      TextSpan(
+                        text: '$_draftValue',
+                        style: TextStyle(color: accent, fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                    TextSpan(
+                      text: _draftValue <= 1 ? '  lavage' : '  lavages',
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ],
+                ),
+                style: theme.textTheme.headlineSmall,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ActionChip(
+                  avatar: const Icon(Icons.battery_full, size: 18),
+                  label: Text('Recharger (${bounds.max})'),
+                  onPressed: canEdit ? () => _set(bounds.max) : null,
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.undo, size: 18),
+                  label: const Text('Annuler la modification'),
+                  onPressed: canEdit && changed
+                      ? () => _set(widget.info.washCount)
                       : null,
                 ),
-              ),
-              SizedBox(
-                width: 56,
-                child: Text(
-                  '$_draftValue',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              FilledButton.icon(
-                onPressed: (canWrite && _draftValue != widget.info.washCount)
-                    ? () => _confirmAndWrite(context)
-                    : null,
-                icon: readerState.isWriting
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.save),
-                label: const Text('Écrire sur la cassette'),
-              ),
-              const SizedBox(width: 12),
-              if (!widget.isConnected)
-                const Expanded(
-                  child: Text('Connectez-vous à l\'Arduino pour écrire.'),
-                ),
-              if (readerState.lastWriteSucceeded) ...[
-                const Icon(Icons.check_circle, color: Colors.green, size: 18),
-                const SizedBox(width: 4),
-                const Text('Écriture vérifiée avec succès.'),
               ],
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+              onPressed: (canEdit && changed) ? () => _confirmAndWrite(context) : null,
+              icon: readerState.isWriting
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.save_alt),
+              label: Text(readerState.isWriting
+                  ? 'Écriture en cours…'
+                  : changed
+                      ? 'Écrire $_draftValue sur la cassette'
+                      : 'Écrire sur la cassette'),
+            ),
+            if (!widget.isConnected) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Connectez le lecteur pour modifier la cassette.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
             ],
-          ),
-          if (readerState.errorMessage != null) ...[
+          ],
+          if (readerState.lastWriteSucceeded) ...[
             const SizedBox(height: 12),
-            ErrorBanner(message: readerState.errorMessage!),
+            const ErrorBanner(
+              severity: BannerSeverity.success,
+              message: 'Écriture vérifiée : la cassette a bien été mise à jour.',
+            ),
           ],
         ],
       ),
@@ -121,31 +185,17 @@ class _WashCountEditorState extends ConsumerState<WashCountEditor> {
   }
 
   Future<void> _confirmAndWrite(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Confirmer l\'écriture EEPROM'),
-        content: Text(
-          'Vous allez remplacer la valeur actuelle '
-          '(${widget.info.washCount} lavages restants) par $_draftValue sur '
-          'la cassette physique. Cette action est réelle et immédiate.\n\n'
-          'Le dump actuel a déjà été sauvegardé automatiquement dans '
-          'l\'historique avant toute écriture, vous pourrez donc comparer '
-          'avant/après ou revenir en arrière manuellement si besoin.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Annuler'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Écrire'),
-          ),
-        ],
-      ),
+    final confirmed = await showConfirmDialog(
+      context,
+      icon: Icons.save_alt,
+      title: 'Écrire sur la cassette ?',
+      message: 'Lavages restants : ${widget.info.washCount} → $_draftValue.\n\n'
+          'L\'écriture est immédiate. Le contenu actuel est sauvegardé dans '
+          'l\'historique avant et après, pour pouvoir comparer ou revenir '
+          'en arrière.',
+      confirmLabel: 'Écrire',
     );
-    if (confirmed == true) {
+    if (confirmed) {
       await ref.read(readerProvider.notifier).writeWashCount(_draftValue);
     }
   }
